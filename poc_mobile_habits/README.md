@@ -20,8 +20,8 @@ work.
 | iOS host (XcodeGen + Swift bridge) | ✅     |
 | iOS build and run on simulator     | ✅     |
 | End-to-end: tap-to-toggle persists | ✅     |
-| "Add habit" screen (IME test)      | ⏸ deferred — see note |
-| Android host                       | ⏸ deferred — see note |
+| "Add habit" screen (IME test)      | ✅     |
+| Android host                       | ⏸ deferred — NDK not installed |
 
 ## Layout
 
@@ -121,9 +121,27 @@ work.
 
 ![First frame](docs/screenshot-initial.png) &nbsp; ![After tap](docs/screenshot-after-tap.png)
 
-### Still to validate (deferred, not blocked)
+### IME / text input (now exercised)
 
-- **IME / text input** — gpui-mobile ships `components::material::{TextInput, TextField}` + `KeyboardType`, but wiring a single field needs a `MaterialTheme`, a thread-local focus tracker, a manually installed keyboard callback, and plumbing composition events back into state (~150+ lines; see `example/src/screens/form.rs`). The upstream README explicitly flags **IME composition** as incomplete. For the PoC's purpose (evaluate dev experience) the signal is already captured: _text input is available but the DX is heavy and the implementation is known-incomplete today_. The "Add habit" screen is not built.
-- **Scrolling** with more than 5 rows (`overflow_y_scroll` is wired but not stressed yet).
-- **Background/foreground lifecycle** — upstream README flags lifecycle hooks as incomplete.
+Add-Habit screen built and running. Verified: tap `+` → navigate → iOS keyboard pops up automatically → type `Journal` → field updates live, char counter updates, Save button goes from disabled (grey) to active (green) → tap Save → keyboard dismisses → list re-renders with 6 habits, new one persisted to JSON.
+
+Findings:
+
+- **The IME path works** for plain ASCII typing, backspace, left/right arrows, and keyboard dismissal. Autocorrect candidates show above the keyboard. Good enough for a basic form.
+- **DX is heavy.** Wiring a single field required:
+  - a `thread_local! { static PENDING_TEXT: RefCell<Vec<String>> }` buffer because the callback runs outside the gpui context,
+  - `gpui_mobile::set_text_input_callback(...)` to install / tear down the hook,
+  - setting the global atomic `gpui_mobile::TEXT_INPUT_DIRTY` so gpui pumps the callback,
+  - a `drain_into(&mut TextField)` function called at the top of `render` *before* the view borrows anything,
+  - manual decoding of the control bytes gpui-mobile forwards (`\x08` backspace, `\x1b[D/C/H/F` cursor moves),
+  - a separate `gpui_mobile::show_keyboard_with_type(KeyboardType::X)` call on tap,
+  - and `clear_callback_and_hide()` on every navigation path that leaves the screen.
+  See [`ui/add_habit.rs`](crates/habits/src/ui/add_habit.rs) for a minimal end-to-end version; the upstream `example/src/screens/form.rs` shows the full multi-field pattern with focus tracking.
+- **The Material button's `on_click` signature is `Fn(&MouseDownEvent, &mut Window, &mut App)`** — no `&mut MyState`. So you cannot use `cx.listener(...)` with the Material buttons; you have to route button clicks through another thread-local. For Save / Cancel I dodged that by using plain styled `div().on_mouse_down(cx.listener(...))` instead.
+- **Not tested here:** IME *composition* (CJK, deadkeys), paste, autofill, selection by drag, virtual-key events from a hardware keyboard — the upstream README's known-incomplete list.
+
+### Still to validate
+
+- **Scrolling** with many rows (`overflow_y_scroll` is wired but not stressed).
+- **Background / foreground lifecycle** — upstream README flags these as incomplete.
 - **Android** — toolchain uninstalled; separate phase.

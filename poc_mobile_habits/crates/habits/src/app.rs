@@ -6,6 +6,8 @@ use std::path::PathBuf;
 #[cfg(any(target_os = "ios", target_os = "android"))]
 use gpui::{prelude::*, App, Context, Window, WindowOptions};
 #[cfg(any(target_os = "ios", target_os = "android"))]
+use gpui_mobile::components::material::TextField;
+#[cfg(any(target_os = "ios", target_os = "android"))]
 use time::{Date, OffsetDateTime};
 
 #[cfg(any(target_os = "ios", target_os = "android"))]
@@ -14,12 +16,22 @@ use crate::{
     store,
 };
 
+/// Which screen is showing.
+#[cfg(any(target_os = "ios", target_os = "android"))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Screen {
+    List,
+    AddHabit,
+}
+
 /// Top-level entity carrying everything the UI needs.
 #[cfg(any(target_os = "ios", target_os = "android"))]
 pub struct AppState {
     pub state:      State,
     pub store_path: PathBuf,
     pub today:      Date,
+    pub screen:     Screen,
+    pub draft:      TextField,
 }
 
 #[cfg(any(target_os = "ios", target_os = "android"))]
@@ -34,6 +46,8 @@ impl AppState {
             state,
             store_path,
             today: OffsetDateTime::now_utc().date(),
+            screen: Screen::List,
+            draft: TextField::new(""),
         }
     }
 
@@ -41,9 +55,19 @@ impl AppState {
     pub fn toggle_today(&mut self, habit_id: HabitId) {
         if let Some(c) = self.state.completions.get_mut(&habit_id) {
             c.toggle(self.today);
-            if let Err(e) = store::save(&self.store_path, &self.state) {
-                log_warn(&format!("store save failed: {e}"));
-            }
+            self.persist();
+        }
+    }
+
+    /// Add a new habit and persist.
+    pub fn add_new(&mut self, name: String) {
+        self.state.add_habit(name, self.today);
+        self.persist();
+    }
+
+    fn persist(&self) {
+        if let Err(e) = store::save(&self.store_path, &self.state) {
+            log_warn(&format!("store save failed: {e}"));
         }
     }
 }
@@ -51,7 +75,17 @@ impl AppState {
 #[cfg(any(target_os = "ios", target_os = "android"))]
 impl Render for AppState {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        crate::ui::root::render(self, window, cx)
+        // Feed any text the keyboard emitted since the last frame into the draft
+        // while the Add-Habit screen is visible. Must happen BEFORE the view
+        // borrows anything from `self`.
+        if self.screen == Screen::AddHabit {
+            crate::ui::add_habit::drain_into(&mut self.draft);
+        }
+
+        match self.screen {
+            Screen::List => crate::ui::root::render(self, window, cx).into_any_element(),
+            Screen::AddHabit => crate::ui::add_habit::render(self, window, cx).into_any_element(),
+        }
     }
 }
 
@@ -115,6 +149,5 @@ pub fn run_android(app: android_activity::AndroidApp) {
 
 #[cfg(any(target_os = "ios", target_os = "android"))]
 fn log_warn(msg: &str) {
-    // Deliberately minimal — the PoC isn't about log plumbing.
     eprintln!("{msg}");
 }
