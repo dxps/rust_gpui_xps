@@ -16,12 +16,13 @@ use crate::{
     store,
 };
 
-/// Which screen is showing.
+/// Which screen is showing. `EditHabit` carries the habit id being edited.
 #[cfg(any(target_os = "ios", target_os = "android"))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
     List,
     AddHabit,
+    EditHabit(HabitId),
 }
 
 /// Top-level entity carrying everything the UI needs.
@@ -31,7 +32,10 @@ pub struct AppState {
     pub store_path: PathBuf,
     pub today:      Date,
     pub screen:     Screen,
+    /// Text-field draft for the name field on Add-Habit and Edit-Habit.
     pub draft:      TextField,
+    /// Text-field draft for the numeric streak stepper on Edit-Habit.
+    pub edit_days:  TextField,
 }
 
 #[cfg(any(target_os = "ios", target_os = "android"))]
@@ -48,6 +52,7 @@ impl AppState {
             today: OffsetDateTime::now_utc().date(),
             screen: Screen::List,
             draft: TextField::new(""),
+            edit_days: TextField::new(""),
         }
     }
 
@@ -65,6 +70,32 @@ impl AppState {
         self.persist();
     }
 
+    /// Delete a habit (irreversible) and persist.
+    pub fn delete(&mut self, habit_id: HabitId) {
+        self.state.delete_habit(habit_id);
+        self.persist();
+    }
+
+    /// Rename a habit and persist. Empty names are ignored by the model.
+    pub fn rename(&mut self, habit_id: HabitId, new_name: String) {
+        self.state.rename_habit(habit_id, new_name);
+        self.persist();
+    }
+
+    /// Toggle an arbitrary day's completion and persist.
+    pub fn toggle_day(&mut self, habit_id: HabitId, day: Date) {
+        if self.state.toggle_day(habit_id, day).is_some() {
+            self.persist();
+        }
+    }
+
+    /// Rewrite completions so the trailing `n` days (ending today) are the
+    /// habit's done streak. Persists.
+    pub fn set_streak(&mut self, habit_id: HabitId, n: u32) {
+        self.state.set_streak(habit_id, self.today, n);
+        self.persist();
+    }
+
     fn persist(&self) {
         if let Err(e) = store::save(&self.store_path, &self.state) {
             log_warn(&format!("store save failed: {e}"));
@@ -76,26 +107,53 @@ impl AppState {
 impl Render for AppState {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Feed any text the keyboard emitted since the last frame into the draft
-        // while the Add-Habit screen is visible. Must happen BEFORE the view
-        // borrows anything from `self`. A returned `submit = true` means Enter
-        // was pressed — commit the habit (if non-empty) and navigate back.
-        if self.screen == Screen::AddHabit {
-            let submit = crate::ui::add_habit::drain_into(&mut self.draft);
-            if submit {
-                let name = self.draft.text.trim().to_string();
-                if !name.is_empty() {
-                    self.add_new(name);
-                    self.draft = TextField::new("");
-                    self.screen = Screen::List;
-                    crate::ui::add_habit::clear_callback_and_hide();
+        // while a text-entry screen is visible. Must happen BEFORE the view
+        // borrows anything from `self`. `submit = true` means Enter was pressed.
+        match self.screen {
+            Screen::AddHabit => {
+                let submit = crate::ui::add_habit::drain_into(&mut self.draft);
+                if submit {
+                    let name = self.draft.text.trim().to_string();
+                    if !name.is_empty() {
+                        self.add_new(name);
+                        self.draft = TextField::new("");
+                        self.screen = Screen::List;
+                        crate::ui::add_habit::clear_callback_and_hide();
+                    }
+                    // else: ignore Enter on an empty field — stay on the screen.
                 }
-                // else: ignore Enter on an empty field — stay on the screen.
             }
+            Screen::EditHabit(id) => {
+                // Route keyboard input into whichever Edit-Habit field is
+                // focused (name vs. days stepper). Enter on the name field
+                // commits the edits; Enter on the days field does the same.
+                let focus = crate::ui::edit_habit::current_focus();
+                let submit = match focus {
+                    crate::ui::edit_habit::EditFocus::Name =>
+                        crate::ui::add_habit::drain_into(&mut self.draft),
+                    crate::ui::edit_habit::EditFocus::Days =>
+                        crate::ui::edit_habit::drain_digits_into(&mut self.edit_days),
+                };
+                if submit {
+                    let name = self.draft.text.trim().to_string();
+                    if !name.is_empty() {
+                        let n = self.edit_days.text.parse::<u32>().unwrap_or(0);
+                        self.rename(id, name);
+                        self.set_streak(id, n);
+                        self.draft = TextField::new("");
+                        self.edit_days = TextField::new("");
+                        self.screen = Screen::List;
+                        crate::ui::add_habit::clear_callback_and_hide();
+                    }
+                }
+            }
+            Screen::List => {}
         }
 
         match self.screen {
             Screen::List => crate::ui::root::render(self, window, cx).into_any_element(),
             Screen::AddHabit => crate::ui::add_habit::render(self, window, cx).into_any_element(),
+            Screen::EditHabit(id) => crate::ui::edit_habit::render(id, self, window, cx).into_any_element(),
         }
     }
 }

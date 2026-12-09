@@ -20,15 +20,17 @@ pub fn render(state: &mut AppState, _window: &mut Window, cx: &mut Context<AppSt
         .pt_12() // leave room for the status bar; proper safe-area handling is TBD
         .child(header(habit_count, today, cx))
         .child(
+            // NOTE: no overflow_y_scroll here. gpui-mobile 0.1.0 routes
+            // TouchPhase::Moved events to the scroll recognizer, not to
+            // `on_mouse_move` handlers on child rows, so a scrolling list
+            // swallows horizontal swipe-to-reveal gestures. See README.
             div()
-                .id("habit-list")
                 .flex()
                 .flex_col()
                 .gap_3()
                 .px_4()
                 .pb_8()
                 .flex_1()
-                .overflow_y_scroll()
                 .children(
                     state
                         .state

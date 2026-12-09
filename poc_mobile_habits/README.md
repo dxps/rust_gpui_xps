@@ -21,6 +21,8 @@ work.
 | iOS build and run on simulator     | ✅     |
 | End-to-end: tap-to-toggle persists | ✅     |
 | "Add habit" screen (IME test)      | ✅     |
+| Swipe-to-reveal Edit / Delete      | ✅ (see gesture findings) |
+| "Edit habit" screen (rename + streak stepper) | ✅ |
 | Android host                       | ⏸ deferred — NDK not installed |
 
 ## Layout
@@ -142,8 +144,23 @@ Findings:
 - **The Material button's `on_click` signature is `Fn(&MouseDownEvent, &mut Window, &mut App)`** — no `&mut MyState`. So you cannot use `cx.listener(...)` with the Material buttons; you have to route button clicks through another thread-local. For Save / Cancel I dodged that by using plain styled `div().on_mouse_down(cx.listener(...))` instead.
 - **Not tested here:** IME *composition* (CJK, deadkeys), paste, autofill, selection by drag, virtual-key events from a hardware keyboard — the upstream README's known-incomplete list.
 
+### Swipe gestures
+
+Swipe-to-reveal works: swipe left → red Delete (then inline Confirm banner), swipe right → blue Edit (opens a full screen with a rename field and a numeric done-streak stepper — `[ − ] [ N ] [ + ]` — where N is the count of consecutive days ending today the habit will be marked done on Save). All model operations have unit tests.
+
+The streak-stepper's input accepts only non-negative integers: `+` saturates, `−` clamps at 0, and keyboard input uses `KeyboardType::NumberPad` plus a `drain_digits_into` variant that strips non-digits coming through the IME pump and trims leading zeros. Routing keyboard text to the right field needed a third find: since only one `drain_into` can run per frame, we added a thread-local `EditFocus` pointer the view sets from each `TextInput`'s `on_tap_notify`, and `app.rs` picks the destination `TextField` based on the pointer's value.
+
+Findings about gestures in gpui-mobile 0.1.0:
+
+- **Taps synthesize `MouseDown + MouseUp` — drags do NOT.** `on_mouse_move` on a child element never fires for a swipe. `gpui-pre`'s portable gesture recognizer classifies any touch that moves past ~8px as a pan and routes it to `ScrollWheel` or `TouchDragEvent`, never to `MouseMove`. So the obvious `on_mouse_down` / `on_mouse_move` / `on_mouse_up` pattern upstream's `example/screens/swiper.rs` demonstrates **does not work on real iOS** — only taps go through it. (The swiper example probably runs via desktop mouse emulation.)
+- **To catch a swipe you must claim it synchronously in the Started dispatch**, via a window-level `TouchDragEvent` listener inside `canvas()`'s paint callback, by calling `window.prevent_default()` + `cx.stop_propagation()`. If you don't claim right then, the recognizer downgrades the touch to Scroll on the next move or Tap on release, and no `TouchDrag::Moved` events ever come.
+- **Claiming on Started suppresses the synthesized tap.** This means a canvas covering the whole row will swallow taps on any child element inside it (e.g. the Delete button that becomes visible after the reveal). Our workaround: inset the canvas by `ACTION_W` on each side so taps on the exposed Edit / Delete regions never enter the claim check. Matches iOS Mail's practical behaviour — users don't usually begin a swipe at the very edge.
+- **Scroll vs. swipe conflict is not resolved by the framework.** `overflow_y_scroll` on a parent + `prevent_default` on a child's TouchDrag means the whole list stops scrolling for the duration of any touch that lands on a swipeable row. We removed `overflow_y_scroll` from the list for the PoC; a production app would need either a direction-sensitive guard (claim only if initial `dy == 0`) or a per-row `FlingGuard`-aware claimer similar to upstream's `fling_guard::test::a_contact_that_lands_on_a_fling_is_still_offered_as_a_drag`.
+- **Per-row state has to live outside gpui's entity graph.** The canvas's `paint` callback runs with `&mut App`, not `&mut Context<V>`, so we keep ephemeral state (drag offset, snap target, confirming flag) in a `thread_local! HashMap<HabitId, RowState>` and notify the view through a captured `WeakEntity<AppState>`.
+- **No "on_long_press" or `on_swipe` helpers in `components::material`.** Everything swipe-related is hand-rolled on top of raw `TouchDragEvent`.
+
 ### Still to validate
 
-- **Scrolling** with many rows (`overflow_y_scroll` is wired but not stressed).
+- **Scrolling** with many rows re-added once the gesture conflict is addressed (see above).
 - **Background / foreground lifecycle** — upstream README flags these as incomplete.
 - **Android** — toolchain uninstalled; separate phase.

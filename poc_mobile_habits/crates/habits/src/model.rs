@@ -72,6 +72,45 @@ impl State {
         self.next_id += 1;
         id
     }
+
+    /// Remove a habit and all its recorded completions. No-op if unknown.
+    pub fn delete_habit(&mut self, id: HabitId) {
+        self.habits.retain(|h| h.id != id);
+        self.completions.remove(&id);
+    }
+
+    /// Rename a habit. Caller trims and validates non-empty; no-op if unknown
+    /// or if the new name is empty after trimming.
+    pub fn rename_habit(&mut self, id: HabitId, new_name: impl Into<String>) {
+        let new_name = new_name.into();
+        if new_name.trim().is_empty() { return; }
+        if let Some(h) = self.habits.iter_mut().find(|h| h.id == id) {
+            h.name = new_name;
+        }
+    }
+
+    /// Toggle completion for an arbitrary day (not just today). Returns the
+    /// new state (true = done) or None if the habit is unknown.
+    pub fn toggle_day(&mut self, id: HabitId, day: Date) -> Option<bool> {
+        self.completions.get_mut(&id).map(|c| c.toggle(day))
+    }
+
+    /// Rewrite this habit's completions so the trailing `n` days (ending at
+    /// `today`) are marked done and nothing else is. Used by the Edit-Habit
+    /// screen's streak stepper — the user picks a streak length directly.
+    /// Older history is cleared.
+    pub fn set_streak(&mut self, id: HabitId, today: Date, n: u32) {
+        let Some(c) = self.completions.get_mut(&id) else { return };
+        c.0.clear();
+        let mut d = today;
+        for _ in 0..n {
+            c.0.insert(d);
+            match d.previous_day() {
+                Some(prev) => d = prev,
+                None => break,
+            }
+        }
+    }
 }
 
 /// `n` days ending at `today`, oldest first. `n` must be > 0.
@@ -135,6 +174,65 @@ mod tests {
         for h in &s.habits {
             assert!(s.completions[&h.id].0.is_empty());
         }
+    }
+
+    #[test]
+    fn delete_habit_removes_habit_and_its_completions() {
+        let today = date!(2026 - 12 - 09);
+        let mut s = State::with_preset(today);
+        let id = s.habits[2].id;
+        s.completions.get_mut(&id).unwrap().toggle(today);
+        s.delete_habit(id);
+        assert!(s.habits.iter().all(|h| h.id != id));
+        assert!(!s.completions.contains_key(&id));
+    }
+
+    #[test]
+    fn delete_habit_is_noop_for_unknown_id() {
+        let mut s = State::with_preset(date!(2026 - 12 - 09));
+        let before = s.habits.len();
+        s.delete_habit(999);
+        assert_eq!(s.habits.len(), before);
+    }
+
+    #[test]
+    fn rename_habit_updates_name_and_ignores_empty() {
+        let mut s = State::with_preset(date!(2026 - 12 - 09));
+        let id = s.habits[0].id;
+        s.rename_habit(id, "  Read 10 pages  ");
+        assert_eq!(s.habits[0].name, "  Read 10 pages  ");
+        s.rename_habit(id, "   ");
+        assert_eq!(s.habits[0].name, "  Read 10 pages  ");
+        s.rename_habit(id, "");
+        assert_eq!(s.habits[0].name, "  Read 10 pages  ");
+    }
+
+    #[test]
+    fn set_streak_marks_trailing_n_days_and_clears_rest() {
+        let today = date!(2026 - 12 - 09);
+        let mut s = State::with_preset(today);
+        let id = s.habits[0].id;
+        // Pre-fill some scattered completions.
+        s.toggle_day(id, date!(2026 - 11 - 01));
+        s.toggle_day(id, date!(2026 - 10 - 20));
+        s.set_streak(id, today, 3);
+        assert_eq!(s.completions[&id].streak_up_to(today), 3);
+        assert_eq!(s.completions[&id].0.len(), 3);
+        s.set_streak(id, today, 0);
+        assert!(s.completions[&id].0.is_empty());
+    }
+
+    #[test]
+    fn toggle_day_flips_arbitrary_date() {
+        let today = date!(2026 - 12 - 09);
+        let mut s = State::with_preset(today);
+        let id = s.habits[0].id;
+        let earlier = date!(2026 - 12 - 05);
+        assert_eq!(s.toggle_day(id, earlier), Some(true));
+        assert!(s.completions[&id].is_done(earlier));
+        assert_eq!(s.toggle_day(id, earlier), Some(false));
+        assert!(!s.completions[&id].is_done(earlier));
+        assert_eq!(s.toggle_day(999, earlier), None);
     }
 
     #[test]

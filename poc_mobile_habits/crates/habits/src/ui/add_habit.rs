@@ -18,7 +18,8 @@ use crate::ui::{BG, GREEN, OVERLAY, RED, SUBTEXT, SURFACE0, TEXT};
 thread_local! {
     /// Text the keyboard has delivered since the last render, to be drained
     /// into the focused field. Mirrors upstream example/src/screens/form.rs.
-    static PENDING_TEXT: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    /// `pub(crate)` so edit_habit's numeric variant can read the same queue.
+    pub(crate) static PENDING_TEXT: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Wire the gpui-mobile keyboard callback. Call once when entering the screen.

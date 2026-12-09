@@ -3,6 +3,7 @@
 pub mod root;
 pub mod habit_row;
 pub mod add_habit;
+pub mod edit_habit;
 
 // ── Colors (Catppuccin Mocha subset) ─────────────────────────────────────────
 pub const BG:       u32 = 0x1E1E2E;
