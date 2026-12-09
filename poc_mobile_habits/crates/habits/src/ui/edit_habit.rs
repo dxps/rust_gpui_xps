@@ -8,13 +8,19 @@
 use std::cell::Cell;
 
 use gpui::{div, prelude::*, rgb, Context, MouseButton, Window};
-use gpui_mobile::components::material::{MaterialTheme, TextField, TextInput};
+use gpui_mobile::components::material::TextField;
 use gpui_mobile::KeyboardType;
 
 use crate::app::{AppState, Screen};
 use crate::model::HabitId;
 use crate::ui::add_habit;
 use crate::ui::{BG, BLUE, GREEN, OVERLAY, RED, SUBTEXT, SURFACE0, SURFACE1, TEXT};
+
+/// Shared height for every control on the Edit screen's lower half, in
+/// device points. Matches gpui-mobile's `TextInput` intrinsic height closely
+/// (text_sm + py_2 + border), so a row of our custom inputs and buttons
+/// visually aligns with the Name field.
+const ROW_H_PX: f32 = 44.0;
 
 // ── Which field the IME is currently writing into ────────────────────────────
 
@@ -56,7 +62,6 @@ pub fn drain_digits_into(field: &mut TextField) -> bool {
                     let digits: String = other.chars().filter(|c| c.is_ascii_digit()).collect();
                     if !digits.is_empty() {
                         field.insert_at_cursor(&digits);
-                        // Trim leading zeros so "007" becomes "7"; "" stays "".
                         let trimmed = field.text.trim_start_matches('0').to_string();
                         let new_text = if trimmed.is_empty() { "0".to_string() } else { trimmed };
                         if new_text != field.text {
@@ -69,7 +74,6 @@ pub fn drain_digits_into(field: &mut TextField) -> bool {
             }
         }
     });
-    // Keep the atomic in sync so gpui-mobile keeps pumping the callback.
     gpui_mobile::TEXT_INPUT_DIRTY.store(true, Ordering::Release);
     submit
 }
@@ -82,7 +86,6 @@ pub fn render(
     _window: &mut Window,
     cx: &mut Context<AppState>,
 ) -> impl IntoElement {
-    let theme = MaterialTheme::dark();
     let draft = &state.draft;
     let days = &state.edit_days;
     let save_disabled = draft.text.trim().is_empty();
@@ -109,38 +112,30 @@ pub fn render(
                 .text_color(rgb(TEXT))
                 .child(format!("Edit \u{201C}{}\u{201D}", original_name)),
         )
-        .child(
-            TextInput::<AppState>::new("edit-habit-name", theme.clone())
-                .label("Name")
-                .value(&draft.text)
-                .cursor(draft.cursor)
-                .selection(draft.selection)
-                .keyboard_type(KeyboardType::Default)
-                .focused(current_focus() == EditFocus::Name)
-                .on_tap_notify(|_event| {
-                    set_focus(EditFocus::Name);
-                    add_habit::install_keyboard_callback();
-                    gpui_mobile::show_keyboard_with_type(KeyboardType::Default);
-                })
-                .render(cx),
-        )
+        .child(labeled_input(
+            "Name",
+            &draft.text,
+            draft.cursor,
+            current_focus() == EditFocus::Name,
+            false, // left-align
+            cx.listener(|_state, _event, _window, cx| {
+                set_focus(EditFocus::Name);
+                add_habit::install_keyboard_callback();
+                gpui_mobile::show_keyboard_with_type(KeyboardType::Default);
+                cx.notify();
+            }),
+        ))
         .child(
             div()
                 .text_sm()
                 .text_color(rgb(SUBTEXT))
                 .child("Done-streak — today and the N-1 days before it"),
         )
-        .child(streak_stepper(&days.text, days.cursor, days.selection, theme, cx))
+        .child(streak_stepper(&days.text, cx))
         .child(action_row(habit_id, save_disabled, cx))
 }
 
-fn streak_stepper(
-    value: &str,
-    cursor: usize,
-    selection: Option<(usize, usize)>,
-    theme: MaterialTheme,
-    cx: &mut Context<AppState>,
-) -> impl IntoElement {
+fn streak_stepper(value: &str, cx: &mut Context<AppState>) -> impl IntoElement {
     div()
         .flex()
         .flex_row()
@@ -154,21 +149,18 @@ fn streak_stepper(
             cx.notify();
         })))
         .child(
-            div().flex_1().child(
-                TextInput::<AppState>::new("edit-habit-days", theme)
-                    .label("Days")
-                    .value(value)
-                    .cursor(cursor)
-                    .selection(selection)
-                    .keyboard_type(KeyboardType::NumberPad)
-                    .focused(current_focus() == EditFocus::Days)
-                    .on_tap_notify(|_event| {
-                        set_focus(EditFocus::Days);
-                        add_habit::install_keyboard_callback();
-                        gpui_mobile::show_keyboard_with_type(KeyboardType::NumberPad);
-                    })
-                    .render(cx),
-            ),
+            div().flex_1().child(custom_input(
+                value,
+                value.len(),
+                current_focus() == EditFocus::Days,
+                true, // center the digits
+                cx.listener(|_state, _event, _window, cx| {
+                    set_focus(EditFocus::Days);
+                    add_habit::install_keyboard_callback();
+                    gpui_mobile::show_keyboard_with_type(KeyboardType::NumberPad);
+                    cx.notify();
+                }),
+            )),
         )
         .child(step_button("+", cx.listener(|state, _event, _window, cx| {
             let n = state.edit_days.text.parse::<u32>().unwrap_or(0);
@@ -179,12 +171,82 @@ fn streak_stepper(
         })))
 }
 
+/// gpui-mobile's `TextInput` doesn't expose a height or text-size setter, so
+/// we render our own at `ROW_H_PX` with `text_lg` and a focus border. Shows
+/// a thin cursor caret at `cursor_pos` when focused — no selection, no
+/// horizontal scroll (fine for habit names and small integers).
+fn custom_input(
+    value: &str,
+    cursor_pos: usize,
+    focused: bool,
+    center: bool,
+    on_down: impl Fn(&gpui::MouseDownEvent, &mut gpui::Window, &mut gpui::App) + 'static,
+) -> impl IntoElement {
+    let cursor_pos = cursor_pos.min(value.len());
+    let (before, after) = value.split_at(cursor_pos);
+    let (before, after) = (before.to_string(), after.to_string());
+
+    let mut text_row = div().flex().flex_row().items_center().child(before);
+    if focused {
+        text_row = text_row.child(
+            div()
+                .w(gpui::px(2.0))
+                .h(gpui::px(20.0))
+                .bg(rgb(BLUE))
+                .mx_px(),
+        );
+    }
+    text_row = text_row.child(after);
+
+    let mut input = div()
+        .h(gpui::px(ROW_H_PX))
+        .px_3()
+        .rounded_lg()
+        .bg(rgb(SURFACE0))
+        .border_color(rgb(if focused { BLUE } else { OVERLAY }))
+        .flex()
+        .items_center()
+        .text_lg()
+        .text_color(rgb(TEXT))
+        .child(text_row)
+        .on_mouse_down(MouseButton::Left, on_down);
+    if center {
+        input = input.justify_center();
+    }
+    input = if focused { input.border_2() } else { input.border_1() };
+    input
+}
+
+/// Label + input, stacked. Mirrors how gpui-mobile's `TextInput` draws its
+/// label above the input box, so we keep the Name field visually anchored.
+fn labeled_input(
+    label: &'static str,
+    value: &str,
+    cursor_pos: usize,
+    focused: bool,
+    center: bool,
+    on_down: impl Fn(&gpui::MouseDownEvent, &mut gpui::Window, &mut gpui::App) + 'static,
+) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(
+            div()
+                .text_xs()
+                .text_color(rgb(if focused { BLUE } else { SUBTEXT }))
+                .child(label),
+        )
+        .child(custom_input(value, cursor_pos, focused, center, on_down))
+}
+
 fn step_button(
     glyph: &'static str,
     on_down: impl Fn(&gpui::MouseDownEvent, &mut gpui::Window, &mut gpui::App) + 'static,
 ) -> impl IntoElement {
     div()
-        .size_12()
+        .w(gpui::px(ROW_H_PX))
+        .h(gpui::px(ROW_H_PX))
         .rounded_lg()
         .bg(rgb(SURFACE1))
         .flex()
@@ -211,7 +273,7 @@ fn save_button(habit_id: HabitId, disabled: bool, cx: &mut Context<AppState>) ->
     let (bg, fg) = if disabled { (SURFACE0, OVERLAY) } else { (GREEN, BG) };
     let mut btn = div()
         .flex_1()
-        .h_12()
+        .h(gpui::px(ROW_H_PX))
         .rounded_lg()
         .bg(rgb(bg))
         .flex()
@@ -244,7 +306,7 @@ fn save_button(habit_id: HabitId, disabled: bool, cx: &mut Context<AppState>) ->
 fn cancel_button(cx: &mut Context<AppState>) -> impl IntoElement {
     div()
         .flex_1()
-        .h_12()
+        .h(gpui::px(ROW_H_PX))
         .rounded_lg()
         .bg(rgb(SURFACE0))
         .flex()
@@ -268,7 +330,7 @@ fn cancel_button(cx: &mut Context<AppState>) -> impl IntoElement {
 fn delete_button(habit_id: HabitId, cx: &mut Context<AppState>) -> impl IntoElement {
     div()
         .flex_1()
-        .h_12()
+        .h(gpui::px(ROW_H_PX))
         .rounded_lg()
         .bg(rgb(SURFACE1))
         .flex()
