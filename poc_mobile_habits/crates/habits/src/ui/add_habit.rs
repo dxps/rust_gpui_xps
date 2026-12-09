@@ -36,21 +36,25 @@ pub fn clear_callback_and_hide() {
 }
 
 /// Drain queued text into the draft field. Must run BEFORE the view borrows
-/// `draft`, so `AppState::render` calls it first.
-pub fn drain_into(draft: &mut TextField) {
+/// `draft`, so `AppState::render` calls it first. Returns true if the user
+/// pressed Enter (treated as Submit for this single-line field).
+pub fn drain_into(draft: &mut TextField) -> bool {
+    let mut submit = false;
     PENDING_TEXT.with(|pending| {
         let texts: Vec<String> = pending.borrow_mut().drain(..).collect();
         for text in texts {
             match text.as_str() {
-                "\x08"    => draft.delete_at_cursor(),
-                "\x1b[D"  => draft.move_cursor_left(),
-                "\x1b[C"  => draft.move_cursor_right(),
-                "\x1b[H"  => draft.move_cursor_to_start(),
-                "\x1b[F"  => draft.move_cursor_to_end(),
-                other     => draft.insert_at_cursor(other),
+                "\x08"       => draft.delete_at_cursor(),
+                "\x1b[D"     => draft.move_cursor_left(),
+                "\x1b[C"     => draft.move_cursor_right(),
+                "\x1b[H"     => draft.move_cursor_to_start(),
+                "\x1b[F"     => draft.move_cursor_to_end(),
+                "\n" | "\r"  => submit = true,
+                other        => draft.insert_at_cursor(other),
             }
         }
     });
+    submit
 }
 
 // ── View ─────────────────────────────────────────────────────────────────────
@@ -79,7 +83,9 @@ pub fn render(state: &mut AppState, _window: &mut Window, cx: &mut Context<AppSt
                 .value(&draft.text)
                 .cursor(draft.cursor)
                 .selection(draft.selection)
-                .placeholder("Read 10 pages")
+                // Placeholder intentionally omitted: gpui-mobile 0.1.0 renders
+                // the placeholder in the full text color, indistinguishable
+                // from a real value (see README > IME findings).
                 .keyboard_type(KeyboardType::Default)
                 .focused(true)
                 .on_tap_notify(|_event| {
@@ -92,7 +98,11 @@ pub fn render(state: &mut AppState, _window: &mut Window, cx: &mut Context<AppSt
             div()
                 .text_sm()
                 .text_color(rgb(SUBTEXT))
-                .child(format!("{} chars", draft.text.chars().count())),
+                .child(if draft.text.is_empty() {
+                    "e.g. Read 10 pages".to_string()
+                } else {
+                    format!("{} chars", draft.text.chars().count())
+                }),
         )
         .child(action_row(draft.text.trim().is_empty(), cx))
 }

@@ -77,9 +77,20 @@ impl Render for AppState {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Feed any text the keyboard emitted since the last frame into the draft
         // while the Add-Habit screen is visible. Must happen BEFORE the view
-        // borrows anything from `self`.
+        // borrows anything from `self`. A returned `submit = true` means Enter
+        // was pressed — commit the habit (if non-empty) and navigate back.
         if self.screen == Screen::AddHabit {
-            crate::ui::add_habit::drain_into(&mut self.draft);
+            let submit = crate::ui::add_habit::drain_into(&mut self.draft);
+            if submit {
+                let name = self.draft.text.trim().to_string();
+                if !name.is_empty() {
+                    self.add_new(name);
+                    self.draft = TextField::new("");
+                    self.screen = Screen::List;
+                    crate::ui::add_habit::clear_callback_and_hide();
+                }
+                // else: ignore Enter on an empty field — stay on the screen.
+            }
         }
 
         match self.screen {

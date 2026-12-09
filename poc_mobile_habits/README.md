@@ -127,7 +127,9 @@ Add-Habit screen built and running. Verified: tap `+` → navigate → iOS keybo
 
 Findings:
 
-- **The IME path works** for plain ASCII typing, backspace, left/right arrows, and keyboard dismissal. Autocorrect candidates show above the keyboard. Good enough for a basic form.
+- **The IME path works** for plain ASCII typing, backspace, left/right arrows, Return/Enter, and keyboard dismissal. Autocorrect candidates show above the keyboard. Good enough for a basic form.
+- **Placeholder is rendered as if it were real text.** In `components::material::text_input.rs` the focused-empty branch calls `.text_color(rgb(text_color))` on the placeholder — the same color as typed content — so a focused empty field looks indistinguishable from a field already filled with that placeholder string. Worked around by omitting `.placeholder(...)` and rendering a muted "e.g. ..." hint below the input ourselves. Upstream bug worth filing.
+- **Enter / Return is delivered as a plain `"\n"` text event**, so the default `TextField::insert_at_cursor` happily puts a newline into what is meant to be a single-line field. There is no "on submit" hook on `TextInput` either. Worked around in [`ui/add_habit.rs`](crates/habits/src/ui/add_habit.rs) by matching `"\n" | "\r"` in `drain_into` and returning a `submit: bool`; [`app.rs`](crates/habits/src/app.rs) treats it as Submit (save non-empty + navigate back). A real framework would want `.on_submit(...)` on single-line inputs and an explicit multi-line variant.
 - **DX is heavy.** Wiring a single field required:
   - a `thread_local! { static PENDING_TEXT: RefCell<Vec<String>> }` buffer because the callback runs outside the gpui context,
   - `gpui_mobile::set_text_input_callback(...)` to install / tear down the hook,
