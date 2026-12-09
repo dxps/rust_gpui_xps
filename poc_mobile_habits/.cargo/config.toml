@@ -1,0 +1,4 @@
+# gpui-mobile's example sets this on Android to work around fontconfig loading;
+# harmless on macOS/iOS and keeps parity with the upstream example.
+[env]
+RUST_FONTCONFIG_DLOPEN = "on"

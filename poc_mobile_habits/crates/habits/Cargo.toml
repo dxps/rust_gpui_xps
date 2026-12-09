@@ -1,0 +1,24 @@
+[package]
+name    = "poc_mobile_habits"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+
+[lib]
+name       = "poc_mobile_habits"
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[dependencies]
+gpui        = { workspace = true }
+gpui-mobile = { workspace = true }
+serde       = { workspace = true }
+serde_json  = { workspace = true }
+time        = { workspace = true }
+
+[target.'cfg(target_os = "android")'.dependencies]
+android-activity = { version = "0.6", features = ["native-activity"] }
+jni              = "0.21"
+
+[target.'cfg(target_os = "ios")'.dependencies]
+# Nothing iOS-specific yet; gpui-mobile pulls in the Metal/wgpu bits.

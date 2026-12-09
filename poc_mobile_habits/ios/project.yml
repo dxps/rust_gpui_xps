@@ -1,0 +1,107 @@
+name: PocMobileHabits
+options:
+  bundleIdPrefix: dev.dxps
+  deploymentTarget:
+    iOS: "16.0"
+  xcodeVersion: "16.0"
+  generateEmptyDirectories: true
+  createIntermediateGroups: true
+
+targets:
+  PocMobileHabits:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources/App.swift
+        type: file
+        buildPhase: sources
+      - path: Sources/Embedding.h
+        type: file
+        buildPhase: headers
+      - path: Sources/LaunchScreen.storyboard
+        type: file
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.dxps.poc.mobile.habits
+        PRODUCT_NAME: PocMobileHabits
+        INFOPLIST_FILE: Sources/Info.plist
+        TARGETED_DEVICE_FAMILY: "1,2"
+        IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+        CODE_SIGN_STYLE: Automatic
+        # No DEVELOPMENT_TEAM: simulator builds don't need signing.
+        SWIFT_VERSION: "5.0"
+        SWIFT_OBJC_BRIDGING_HEADER: "Sources/Embedding.h"
+        CLANG_ENABLE_MODULES: YES
+        CLANG_ENABLE_OBJC_ARC: YES
+        ENABLE_BITCODE: NO
+        ENABLE_DEBUG_DYLIB: NO
+        OTHER_LINK_BINARY_WITH_LIBRARIES_SECTION_TYPE: static
+        DEAD_CODE_STRIPPING: NO
+        OTHER_LDFLAGS:
+          - "-force_load"
+          - "$(RUST_STATIC_LIB)"
+          - "-lc++"
+          - "-framework UIKit"
+          - "-framework Metal"
+          - "-framework MetalKit"
+          - "-framework QuartzCore"
+          - "-framework CoreGraphics"
+          - "-framework CoreText"
+          - "-framework CoreFoundation"
+          - "-framework Foundation"
+          - "-framework Security"
+          - "-framework SystemConfiguration"
+          - "-framework AudioToolbox"
+          - "-framework WebKit"
+          - "-framework CoreMedia"
+          - "-framework AVFoundation"
+          - "-framework LocalAuthentication"
+          - "-framework Contacts"
+          - "-framework EventKit"
+          - "-framework StoreKit"
+          - "-framework CoreMotion"
+          - "-ObjC"
+        HEADER_SEARCH_PATHS:
+          - "$(PROJECT_DIR)/Sources"
+        VALID_ARCHS: "arm64"
+        ARCHS: "arm64"
+        ONLY_ACTIVE_ARCH: YES
+        "RUST_STATIC_LIB[sdk=iphonesimulator*]": "$(PROJECT_DIR)/../target/aarch64-apple-ios-sim/debug/libpoc_mobile_habits.a"
+        "RUST_STATIC_LIB[sdk=iphoneos*]": "$(PROJECT_DIR)/../target/aarch64-apple-ios/debug/libpoc_mobile_habits.a"
+      configs:
+        Debug:
+          GCC_OPTIMIZATION_LEVEL: "0"
+          DEBUG_INFORMATION_FORMAT: "dwarf-with-dsym"
+          SWIFT_OPTIMIZATION_LEVEL: "-Onone"
+        Release:
+          "RUST_STATIC_LIB[sdk=iphonesimulator*]": "$(PROJECT_DIR)/../target/aarch64-apple-ios-sim/release/libpoc_mobile_habits.a"
+          "RUST_STATIC_LIB[sdk=iphoneos*]": "$(PROJECT_DIR)/../target/aarch64-apple-ios/release/libpoc_mobile_habits.a"
+          GCC_OPTIMIZATION_LEVEL: "s"
+          DEBUG_INFORMATION_FORMAT: "dwarf-with-dsym"
+          SWIFT_OPTIMIZATION_LEVEL: "-O"
+    preBuildScripts:
+      - name: "Build Rust static library"
+        outputFiles:
+          - "$(RUST_STATIC_LIB)"
+        script: |
+          set -euo pipefail
+          # Xcode strips PATH — add cargo / rustup so this phase can call them.
+          export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+          cd "${PROJECT_DIR}/.."
+          if [ "${PLATFORM_NAME}" = "iphonesimulator" ]; then
+            RUST_TARGET="aarch64-apple-ios-sim"
+          else
+            RUST_TARGET="aarch64-apple-ios"
+          fi
+          if [ "${CONFIGURATION}" = "Release" ]; then
+            CARGO_FLAGS="--release"
+          else
+            CARGO_FLAGS=""
+          fi
+          echo "Building poc_mobile_habits for ${RUST_TARGET} (${CONFIGURATION})..."
+          rustup target add "${RUST_TARGET}" 2>/dev/null || true
+          cargo build --lib -p poc_mobile_habits --target "${RUST_TARGET}" ${CARGO_FLAGS} 2>&1
+          echo "Rust build complete."
+        shell: /bin/bash
+        basedOnDependencyAnalysis: false
