@@ -2557,7 +2557,7 @@ dependencies = [
  "android-activity",
  "gpui-pre",
  "gpui-pre-mobile",
- "jni 0.21.1",
+ "jni 0.22.4",
  "serde",
  "serde_json",
  "time",

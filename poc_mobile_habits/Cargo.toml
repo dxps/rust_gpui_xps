@@ -7,12 +7,15 @@ members  = ["crates/habits"]
 # The git HEAD pins gpui-pre =0.3.10, which is the freshest supported combo.
 # (latest gpui-pre on crates.io is 0.3.16 but gpui-pre-mobile does not track it yet.)
 [workspace.dependencies]
+# All versions pinned with `=X.Y.Z` for predictable builds.
+# gpui-pre-mobile git HEAD requires gpui-pre =0.3.10 internally (upstream has
+# not yet caught up to crates.io's gpui-pre 0.3.16).
 gpui = { package = "gpui-pre", version = "=0.3.10", default-features = false }
 gpui-mobile = { package = "gpui-pre-mobile", git = "https://github.com/longbridge/gpui-mobile.git", rev = "7548ebc4b24f00494af9976af8852c7163ded9ce" }
 
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-time = { version = "0.3", features = ["serde", "macros", "formatting", "parsing"] }
+serde      = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+time       = { version = "=0.3.55", features = ["serde", "macros", "formatting", "parsing"] }
 
 [profile.dev]
 opt-level = 1

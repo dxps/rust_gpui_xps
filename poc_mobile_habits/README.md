@@ -78,6 +78,17 @@ work.
   is **git HEAD of `longbridge/gpui-mobile` (commit `7548ebc4`, 2026-11-03)
   which uses `gpui-pre 0.3.10`**. The 0.3.5 → 0.3.16 gap is unreachable
   from `gpui-mobile` today.
+- **All direct dependencies pinned with `=X.Y.Z`** for predictable builds.
+  Cargo.lock already locks the full tree, but the explicit `=` pins in
+  Cargo.toml make the intent obvious and stop `cargo update` from
+  silently shifting us.
+- **Two copies of `jni` in the Android build.** We pin `jni = "=0.22.4"`
+  (upstream's root uses `"0.22"`, compatible). But `accesskit_android
+  0.7.5` — pulled in transitively by `gpui-pre-mobile` for accessibility
+  — still pins `jni 0.21`, so both versions end up in the lockfile.
+  Harmless for correctness (jni types don't cross the accesskit→app
+  boundary) but worth knowing: it's extra compile time and a bit of
+  binary bloat, and not fixable without patching `accesskit_android`.
 - Upstream README documents `=0.3.4`; actual pin in `0.1.0` Cargo.toml is
   `=0.3.5`. Minor doc drift.
 - `xcodegen` is a single `brew install`, fast and painless.
