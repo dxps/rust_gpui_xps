@@ -31,6 +31,10 @@ const ACTION_W: f32 = 84.0;
 const SLOP: f32 = 8.0;
 const SNAP_THRESHOLD: f32 = 42.0;
 
+/// Shared height for the habit row and its delete-confirm variant. Pinned
+/// explicitly so the two visual states of the same card are identical.
+const ROW_H: f32 = 64.0;
+
 // ── Per-row state ────────────────────────────────────────────────────────────
 
 #[derive(Default, Clone, Copy, PartialEq)]
@@ -103,10 +107,15 @@ pub fn render(
     let offset = effective_offset(st);
     let weak = cx.weak_entity();
 
+    // Paint the surface on the wrapper itself (not only on row_face) so the
+    // rounded corners clip something visible: in gpui-pre 0.3.4, `overflow_hidden`
+    // alone doesn't round a child's background against the parent's border.
     div()
         .relative()
         .overflow_hidden()
         .rounded_xl()
+        .h(px(ROW_H))
+        .bg(rgb(SURFACE0))
         .child(action_backdrop(habit_id, offset, cx))
         .child(
             row_face(habit, completions, today, cx)
@@ -263,30 +272,25 @@ fn row_face(
     let streak = completions.streak_up_to(today);
     let week = last_n_days(today, 7);
 
+    // No bg here — the parent wrapper already paints SURFACE0 with rounded
+    // corners. Painting a square SURFACE0 here would cover those corners.
     div()
         .flex()
-        .flex_col()
+        .flex_row()
+        .items_center()
         .gap_3()
         .px_4()
-        .py_4()
-        .bg(rgb(SURFACE0))
+        .h_full()
+        .child(today_dot(is_done_today, habit_id, cx))
         .child(
             div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap_3()
-                .child(today_dot(is_done_today, habit_id, cx))
-                .child(
-                    div()
-                        .flex_1()
-                        .text_lg()
-                        .text_color(rgb(TEXT))
-                        .child(habit_name),
-                )
-                .child(streak_badge(streak)),
+                .flex_1()
+                .text_lg()
+                .text_color(rgb(TEXT))
+                .child(habit_name),
         )
         .child(week_strip(&week, &completions))
+        .child(streak_badge(streak))
 }
 
 // ── Pieces ───────────────────────────────────────────────────────────────────
@@ -319,14 +323,17 @@ fn streak_badge(streak: u32) -> impl IntoElement {
     div().text_sm().text_color(rgb(fg)).child(label)
 }
 
+/// Inline 7-day heatmap, fixed width so it never crowds the name. Height is
+/// taller than the old full-width strip (12pt vs 8pt) to stay legible
+/// at the smaller inline size.
 fn week_strip(week: &[Date], completions: &Completions) -> impl IntoElement {
-    div().flex().flex_row().gap_1().children(
+    div().flex().flex_row().gap_1().w(px(96.0)).children(
         week.iter()
             .map(|d| {
                 let done = completions.is_done(*d);
                 div()
                     .flex_1()
-                    .h_2()
+                    .h_3()
                     .rounded_sm()
                     .bg(rgb(if done { GREEN } else { GREEN_DIM }))
             })
@@ -406,7 +413,7 @@ fn confirm_delete_row(habit: Habit, cx: &mut Context<AppState>) -> impl IntoElem
         .items_center()
         .gap_3()
         .px_4()
-        .py_4()
+        .h(px(ROW_H))
         .rounded_xl()
         .bg(rgb(SURFACE0))
         .child(
